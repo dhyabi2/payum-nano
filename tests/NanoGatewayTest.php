@@ -86,9 +86,9 @@ final class NanoGatewayTest extends TestCase
     }
 
     // The node is mocked: these tests show how the gateway reads a node's answer, not how a real node answers.
-    public function testCaptureShouldCaptureWhenTheNodeHoldsAReceivableBlockForAtLeastTheAmount(): void
+    public function testCaptureShouldCaptureWhenTheNodeHoldsAReceivableBlockOfExactlyTheAmount(): void
     {
-        $client = $this->node('{"blocks":{"000D1BAEC8EC208142C99059B393051BAC8380F9B5A2E6B2489A277D81789F3F":"1500000000000000000000000000001"}}');
+        $client = $this->node('{"blocks":{"000D1BAEC8EC208142C99059B393051BAC8380F9B5A2E6B2489A277D81789F3F":"1500000000000000000000000000000"}}');
         $payment = $this->payment(1500000);
 
         $result = $this->payum(new NanoConfig(self::ACCOUNT, self::RPC_URL, new InMemoryBlockClaims()), $client)->getGateway('nano')->execute(CaptureCommand::forPayment($payment));
@@ -105,7 +105,7 @@ final class NanoGatewayTest extends TestCase
             'action' => 'receivable',
             'account' => self::ACCOUNT,
             'threshold' => '1500000000000000000000000000000',
-            'count' => '100',
+            'include_only_confirmed' => 'true',
         ], json_decode((string) $request->getBody(), true));
     }
 
@@ -118,6 +118,18 @@ final class NanoGatewayTest extends TestCase
 
         $this->assertSame(PaymentStatus::Pending, $result->status);
         $this->assertInstanceOf(Poll::class, $result->next);
+    }
+
+    public function testAnUnpaidCheaperPaymentShouldNeverTakeALargerTransfer(): void
+    {
+        // The node holds one 2 XNO block, sent for someone else's 2 XNO payment, and one 1 raw over 1.5 XNO.
+        $answer = '{"blocks":{"AAAA":"2000000000000000000000000000000","BBBB":"1500000000000000000000000000001"}}';
+        $client = $this->node($answer);
+        $client->addResponse((new Psr17Factory())->createResponse(200)->withBody((new Psr17Factory())->createStream($answer)));
+        $payum = $this->payum(new NanoConfig(self::ACCOUNT, self::RPC_URL, new InMemoryBlockClaims()), $client);
+
+        $this->assertSame(PaymentStatus::Pending, $payum->getGateway('nano')->execute(CaptureCommand::forPayment($this->payment(1500000)))->status);
+        $this->assertSame('AAAA', $payum->getGateway('nano')->execute(CaptureCommand::forPayment($this->payment(2000000)))->transactionId);
     }
 
     public function testCaptureShouldStayPendingWhenNothingIsReceivable(): void

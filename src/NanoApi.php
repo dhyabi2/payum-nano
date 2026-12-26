@@ -31,7 +31,7 @@ final class NanoApi
     }
 
     /**
-     * The hash of a block sent to the merchant's account and not yet received, carrying at least $amountRaw and
+     * The hash of a confirmed block sent to the merchant's account and not yet received, carrying exactly $amountRaw and
      * not claimed by another payment, or null when there is none. The block returned is claimed for $claimant.
      *
      * @throws ClientExceptionInterface
@@ -44,7 +44,8 @@ final class NanoApi
             'action' => 'receivable',
             'account' => $this->config->account,
             'threshold' => $amountRaw,
-            'count' => '100',
+            // No "count": the node then returns every block, so a backlog of other payments cannot hide this one.
+            'include_only_confirmed' => 'true',
         ]);
 
         // A node answers an empty result with "" rather than {}.
@@ -55,7 +56,9 @@ final class NanoApi
         }
 
         foreach ($blocks as $hash => $amount) {
-            if (is_string($amount) && NanoAmount::compare($amount, $amountRaw) >= 0 && $claims->claim((string) $hash, $claimant)) {
+            // Exactly the amount: with "at least", a payment left unpaid would take the next, larger transfer made for
+            // someone else. An over- or underpayment stays pending, for the merchant to settle by hand.
+            if (is_string($amount) && 0 === NanoAmount::compare($amount, $amountRaw) && $claims->claim((string) $hash, $claimant)) {
                 return (string) $hash;
             }
         }

@@ -42,22 +42,29 @@ Capturing a payment stores `amount_raw` and a `nano_uri` (`nano:<account>?amount
 [Nano docs](https://docs.nano.org/integration-guides/the-basics/#uri-and-qr-code-standards)) in its details, for
 the customer's wallet or a QR code, and leaves the payment pending.
 
-With an `rpcUrl`, capture and sync ask the node (`receivable` RPC) for a block of at least that amount sent to the
-account and not yet received, and mark the payment captured, with the block hash as its transaction id, once there
-is one. Without an `rpcUrl` the payment stays pending until your application confirms it.
+With an `rpcUrl`, capture and sync ask the node (`receivable` RPC, confirmed blocks only) for a block sent to the
+account and not yet received that carries exactly that amount. Once there is one, they mark the payment captured,
+with the block hash as its transaction id. Without an `rpcUrl` the payment stays pending until your application
+confirms it.
+
+The match is exact on purpose. With "at least", a payment left unpaid would take the next, larger transfer made for
+someone else. An overpayment or an underpayment therefore stays pending, for you to settle by hand.
 
 ### One block, one payment
 
-Every payment goes to the same account and a Nano block carries no reference, so a single transfer would match
-every pending payment of the same or a smaller amount. The gateway therefore claims each block for the payment it
-captures (`BlockClaims`), and a block already claimed by another payment is skipped. `FileBlockClaims` keeps one
-file per block, created atomically, in a directory you keep for as long as you keep payments; implement
-`BlockClaims` on your database for several servers. `InMemoryBlockClaims` is for tests.
+Every payment goes to the same account, and a Nano block carries no reference, so the amount is the reference:
 
-Two customers paying the same amount at the same time can still have their blocks swapped (each block is claimed
-by whichever payment is checked first), and a block the merchant's wallet has already received is no longer
-receivable. Give each payment a distinct amount, and let the gateway confirm a payment before the wallet receives
-it, when that matters.
+- **Give every open payment a distinct amount**, for example by varying its last digits (the `nano_uri` carries the
+  exact amount to the wallet). Two open payments with the same amount cannot be told apart: whichever is checked
+  first gets the first matching block.
+- The gateway claims each block for the payment it captures (`BlockClaims`) and skips a block another payment
+  already holds, so one transfer can never capture two payments.
+  - `FileBlockClaims` keeps one file per block, created atomically, in a directory you keep for as long as you keep
+    payments.
+  - For several servers, implement `BlockClaims` on your database.
+  - `InMemoryBlockClaims` is for tests.
+- A block the merchant's wallet has already received is no longer receivable, so let the gateway confirm a payment
+  before the wallet receives it.
 
 ## Tests
 
