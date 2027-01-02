@@ -1,0 +1,27 @@
+{% extends layout ?: "@PayumCore/layout.html.twig" %}
+
+{% block payum_stylesheets %}
+    {{ parent() }}
+    <meta http-equiv="refresh" content="{{ refresh }}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        .payum-nano { max-width: 26rem; margin: 2rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; text-align: center; }
+        .payum-nano svg { max-width: 100%; height: auto; }
+        .payum-nano code { display: block; margin: .5rem 0 1rem; word-break: break-all; }
+        .payum-nano a.payum-nano-open { display: inline-block; margin: 1rem 0; padding: .6rem 1.2rem; border: 1px solid; border-radius: .4rem; text-decoration: none; }
+    </style>
+{% endblock %}
+
+{% block payum_body %}
+    {{ parent() }}
+    <div class="payum-nano">
+        <h1>Pay with Nano</h1>
+        <p>Send exactly</p>
+        <code class="payum-nano-amount">{{ amount_xno }} XNO</code>
+        <p>to</p>
+        <code class="payum-nano-account">{{ account }}</code>
+        {% if qr %}{{ qr|raw }}{% endif %}
+        <p><a class="payum-nano-open" href="{{ uri }}">Open in a Nano wallet</a></p>
+        <p>The amount must match to the last digit. This page checks for your payment every {{ refresh }} seconds and continues by itself once it arrives.</p>
+    </div>
+{% endblock %}

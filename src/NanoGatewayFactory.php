@@ -10,13 +10,14 @@ use PayumNano\Action\CaptureAction;
 use PayumNano\Action\ConvertPaymentAction;
 use PayumNano\Action\StatusAction;
 use PayumNano\Action\SyncAction;
+use function array_replace;
 use function filter_var;
 use const FILTER_VALIDATE_BOOLEAN;
 
 /**
  * Options: "account" (required); "rpc_url"; "claims" (a BlockClaims store) or "claims_dir" (a directory for
  * FileBlockClaims), one of them required with an rpc_url; "rate_url" to take payments priced in other currencies;
- * "tag_amounts" to make every amount distinct.
+ * "tag_amounts" to make every amount distinct; "payum.template.pay" to replace the payment page (empty for none).
  */
 final class NanoGatewayFactory extends GatewayFactory
 {
@@ -25,11 +26,16 @@ final class NanoGatewayFactory extends GatewayFactory
         $config->defaults([
             'payum.factory_name' => 'nano',
             'payum.factory_title' => 'Nano',
-            'payum.action.capture' => new CaptureAction(),
+            'payum.template.pay' => '@PayumNano/pay.html.twig',
+            'payum.action.capture' => static fn (ArrayObject $config): CaptureAction => new CaptureAction($config['payum.template.pay'] ?: null),
             'payum.action.status' => new StatusAction(),
             'payum.action.sync' => new SyncAction(),
             'payum.action.convert_payment' => new ConvertPaymentAction(),
         ]);
+
+        $config['payum.paths'] = array_replace([
+            'PayumNano' => __DIR__ . '/Resources/views',
+        ], $config['payum.paths'] ?: []);
 
         if (false == $config['payum.api']) {
             $config['payum.default_options'] = [

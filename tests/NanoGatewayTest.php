@@ -10,6 +10,8 @@ use Payum\Core\Exception\LogicException;
 use Payum\Core\GatewayInterface;
 use Payum\Core\HttpClientInterface;
 use Payum\Core\Model\Payment;
+use Payum\Core\Model\Token;
+use Payum\Core\Reply\HttpResponse;
 use Payum\Core\Request\Capture;
 use Payum\Core\Request\GetHumanStatus;
 use Payum\Core\Request\Sync;
@@ -394,6 +396,82 @@ final class NanoGatewayTest extends TestCase
 
         array_map('unlink', glob($dir . '/*'));
         rmdir($dir);
+    }
+
+    public function testAWebCaptureShouldAnswerWithAPaymentPageUntilTheTransferArrives(): void
+    {
+        $gateway = $this->gateway(new FakeNode(['{"blocks":""}', '{"blocks":{"ABC":"1500000000000000000000000000000"}}']));
+        $payment = $this->payment(1500000);
+
+        try {
+            $gateway->execute($this->webCapture($payment));
+            $this->fail('An unpaid web capture should answer with the payment page.');
+        } catch (HttpResponse $reply) {
+            $page = $reply->getContent();
+        }
+
+        $this->assertSame(200, $reply->getStatusCode());
+        $this->assertStringContainsString('<meta http-equiv="refresh" content="5">', $page);
+        $this->assertStringContainsString('1.5 XNO', $page);
+        $this->assertStringContainsString(self::ACCOUNT, $page);
+        $this->assertStringContainsString('href="nano:' . self::ACCOUNT . '?amount=1500000000000000000000000000000"', $page);
+        $this->assertStringContainsString('<svg', $page);
+        $this->assertStringNotContainsString('<?xml', $page);
+        $this->assertTrue($this->status($gateway, $payment)->isPending());
+
+        // The reload runs the capture again; now the transfer is there, so no page: the caller moves on.
+        $gateway->execute($this->webCapture($payment));
+
+        $this->assertTrue($this->status($gateway, $payment)->isCaptured());
+    }
+
+    public function testAWebCaptureWithoutANodeShouldNotTrapTheCustomerOnAPage(): void
+    {
+        $gateway = $this->gateway();
+        $payment = $this->payment(1500000);
+
+        $gateway->execute($this->webCapture($payment));
+
+        $this->assertTrue($this->status($gateway, $payment)->isPending());
+    }
+
+    public function testAnEmptyTemplateOptionShouldTurnThePaymentPageOff(): void
+    {
+        $gateway = (new NanoGatewayFactory())->create([
+            'account' => self::ACCOUNT,
+            'rpc_url' => self::RPC_URL,
+            'claims' => new InMemoryBlockClaims(),
+            'payum.http_client' => new FakeNode(['{"blocks":""}']),
+            'payum.template.pay' => '',
+        ]);
+        $payment = $this->payment(1500000);
+
+        $gateway->execute($this->webCapture($payment));
+
+        $this->assertTrue($this->status($gateway, $payment)->isPending());
+    }
+
+    public function testAFailedPaymentShouldNotShowAPaymentPage(): void
+    {
+        $gateway = $this->gateway(new FakeNode([]));
+        $payment = $this->payment(100, 'EUR');
+
+        $gateway->execute($this->webCapture($payment));
+
+        $this->assertTrue($this->status($gateway, $payment)->isFailed());
+    }
+
+    private function webCapture(Payment $payment): Capture
+    {
+        $token = new Token();
+        $token->setGatewayName('nano');
+        $token->setTargetUrl('https://shop.example/payment/capture/abc');
+        $token->setAfterUrl('https://shop.example/payment/done/abc');
+
+        $capture = new Capture($token);
+        $capture->setModel($payment);
+
+        return $capture;
     }
 
     private function converting(FakeNode $rates): GatewayInterface

@@ -116,6 +116,28 @@ final class NanoAmountTest extends TestCase
         NanoAmount::fromFiat($minorUnits, $exponent, $rate);
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideRaw(): iterable
+    {
+        yield 'one and a half XNO' => ['1500000000000000000000000000000', '1.5'];
+        yield 'one XNO' => ['1000000000000000000000000000000', '1'];
+        yield 'one micro-XNO' => ['1000000000000000000000000', '0.000001'];
+        yield 'one raw' => ['1', '0.000000000000000000000000000001'];
+        yield 'nothing' => ['0', '0'];
+        yield 'every digit' => ['53972216000000000000000000000001', '53.972216000000000000000000000001'];
+        yield 'the most an account can hold' => [NanoAmount::MAX_RAW, '340282366.920938463463374607431768211455'];
+    }
+
+    /**
+     * @dataProvider provideRaw
+     */
+    public function testShouldWriteRawInXnoWithEveryDigit(string $raw, string $xno): void
+    {
+        $this->assertSame($xno, NanoAmount::rawToXno($raw));
+    }
+
     public function testShouldCompareRawAmountsBeyondIntegerRange(): void
     {
         $this->assertSame(0, NanoAmount::compare(NanoAmount::MAX_RAW, '0' . NanoAmount::MAX_RAW));

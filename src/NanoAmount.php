@@ -9,10 +9,14 @@ use function is_finite;
 use function ltrim;
 use function preg_match;
 use function round;
+use function rtrim;
 use function sprintf;
+use function str_pad;
 use function str_repeat;
 use function strcmp;
 use function strlen;
+use function substr;
+use const STR_PAD_LEFT;
 
 /**
  * Converts a payment's XNO amount to raw, the unit Nano accounts hold (1 XNO = 10^30 raw).
@@ -52,6 +56,21 @@ final class NanoAmount
         }
 
         return $raw;
+    }
+
+    /**
+     * A raw amount written in XNO for people to read, such as "1.5" or "0.000001", with every digit kept.
+     */
+    public static function rawToXno(string $raw): string
+    {
+        if (1 !== preg_match('/^[0-9]+$/D', $raw)) {
+            throw new InvalidArgumentException(sprintf('%s is not a raw amount.', $raw));
+        }
+
+        $raw = str_pad(ltrim($raw, '0'), self::RAW_DECIMALS + 1, '0', STR_PAD_LEFT);
+        $fraction = rtrim(substr($raw, -self::RAW_DECIMALS), '0');
+
+        return substr($raw, 0, -self::RAW_DECIMALS) . ('' === $fraction ? '' : '.' . $fraction);
     }
 
     /**

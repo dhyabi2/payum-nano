@@ -91,6 +91,19 @@ confirms it. `GetHumanStatus` reports new, pending, captured or failed from the 
 The match is exact on purpose. With "at least", a payment left unpaid would take the next, larger transfer made for
 someone else. An overpayment or an underpayment therefore stays pending, for you to settle by hand.
 
+### The payment page
+
+When a capture comes from a web request (Payum's capture controller, so it carries a token) and the gateway has an
+`rpc_url`, an unpaid payment answers with a page: the amount in XNO, the account, an "Open in a Nano wallet" link
+with the `nano:` URI, and a QR code of it if `bacon/bacon-qr-code` is installed. The page reloads every 5 seconds,
+which runs the capture again; once the transfer is there, the capture returns and Payum sends the customer on to
+your "done" URL.
+
+- Use your own page with `'payum.template.pay' => '@YourBundle/nano.html.twig'`. It gets `account`, `amount_xno`,
+  `amount_raw`, `uri`, `qr` (an inline `<svg>` or null) and `refresh`.
+- Set `'payum.template.pay' => ''` for no page: the capture then just leaves the payment pending.
+- Without an `rpc_url` there is no page either, since nothing would end the waiting.
+
 ### One block, one payment
 
 Every payment goes to the same account, and a Nano block carries no reference, so the amount is the reference:

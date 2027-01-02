@@ -11,26 +11,43 @@ use Payum\Core\ApiAwareTrait;
 use Payum\Core\Bridge\Spl\ArrayObject;
 use Payum\Core\Exception\LogicException;
 use Payum\Core\Exception\RequestNotSupportedException;
+use Payum\Core\GatewayAwareInterface;
+use Payum\Core\GatewayAwareTrait;
+use Payum\Core\Reply\HttpResponse;
 use Payum\Core\Request\Capture;
+use Payum\Core\Request\RenderTemplate;
 use PayumNano\Api;
 use PayumNano\NanoAmount;
 use PayumNano\NanoDetails;
+use PayumNano\PaymentQr;
 use function bin2hex;
 use function is_string;
+use function max;
 use function random_bytes;
 use function sprintf;
 
 /**
  * Stores the payment URI for the customer's wallet and, with a node, looks for the transfer.
  *
+ * When the capture comes from a web request (it carries a token) and the gateway reads a node, a payment that is still
+ * unpaid answers with a page showing the account, the amount, the nano: link and a QR code. The page reloads itself,
+ * which runs this capture again, until the transfer is there.
+ *
  * @property Api $api
  */
-final class CaptureAction implements ActionInterface, ApiAwareInterface
+final class CaptureAction implements ActionInterface, ApiAwareInterface, GatewayAwareInterface
 {
     use ApiAwareTrait;
+    use GatewayAwareTrait;
 
-    public function __construct()
-    {
+    /**
+     * @param string|null $template the Twig template of the payment page, or null to never show one
+     * @param int $refreshSeconds how often the payment page asks again
+     */
+    public function __construct(
+        private readonly ?string $template = '@PayumNano/pay.html.twig',
+        private readonly int $refreshSeconds = 5,
+    ) {
         $this->apiClass = Api::class;
     }
 
@@ -65,6 +82,22 @@ final class CaptureAction implements ActionInterface, ApiAwareInterface
         }
 
         $details[NanoDetails::STATUS] = NanoDetails::STATUS_PENDING;
+
+        // Without a node nobody would ever end the waiting, so the page is only for gateways that can see the transfer.
+        if (null === $this->template || null === $request->getToken() || ! $this->api->readsANode()) {
+            return;
+        }
+
+        $this->gateway->execute($page = new RenderTemplate($this->template, [
+            'account' => $this->api->account(),
+            'amount_raw' => $raw,
+            'amount_xno' => NanoAmount::rawToXno($raw),
+            'uri' => $details[NanoDetails::URI],
+            'qr' => PaymentQr::svg((string) $details[NanoDetails::URI]),
+            'refresh' => max(1, $this->refreshSeconds),
+        ]));
+
+        throw new HttpResponse($page->getResult());
     }
 
     public function supports($request): bool
