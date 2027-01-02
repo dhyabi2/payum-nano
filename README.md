@@ -120,6 +120,18 @@ Every payment goes to the same account, and a Nano block carries no reference, s
 - A block the merchant's wallet has already received is no longer receivable, so let the gateway confirm a payment
   before the wallet receives it.
 
+## A site to try it on
+
+`examples/plain-php` is a complete Payum site in four files (`config.php`, `prepare.php`, `capture.php`, `done.php`):
+
+```bash
+composer install
+NANO_ACCOUNT=nano_your_account php -S localhost:8000 -t examples/plain-php
+```
+
+Open `http://localhost:8000/prepare.php` for a 1.00 EUR order (`?amount=250&currency=USD` for another). You get the
+payment page; send the amount from a wallet and the page moves on to `done.php`, which prints the payment.
+
 ## Tests
 
 ```bash
