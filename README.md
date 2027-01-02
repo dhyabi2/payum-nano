@@ -4,7 +4,8 @@ A [Payum](https://github.com/Payum/Payum) gateway for [Nano](https://nano.org) (
 XNO straight to the merchant's account: there is no card, no sign-up and no fee, and a transfer settles in about a
 second. The gateway only reads from a Nano node; it holds no keys and never sends funds.
 
-It is written for Payum 2 (`payum/core` `2.x`, the handler API).
+It is written for Payum 2 (`payum/core` `2.x`, the handler API). For Payum 1 (`payum/core` `^1.7`: Sylius, PayumBundle)
+use the [`1.x` branch](https://github.com/dhyabi2/payum-nano/tree/1.x): `composer require dhyabi2/payum-nano:^1.0`.
 
 ```bash
 composer require dhyabi2/payum-nano:dev-main
