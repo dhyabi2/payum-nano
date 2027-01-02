@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace PayumNano\Tests;
 
-use Money\Currency;
-use Money\Money;
 use Payum\Core\Exception\InvalidArgumentException;
 use PayumNano\NanoAmount;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +28,7 @@ final class NanoAmountTest extends TestCase
      */
     public function testShouldConvertMinorUnitsToRawExactly(int|string $minorUnits, string $raw): void
     {
-        $this->assertSame($raw, NanoAmount::toRaw(new Money($minorUnits, new Currency('XNO'))));
+        $this->assertSame($raw, NanoAmount::toRaw('XNO', $minorUnits));
     }
 
     public function testShouldRefuseMoreThanAnAccountCanHold(): void
@@ -38,14 +36,14 @@ final class NanoAmountTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('2^128 - 1');
 
-        NanoAmount::toRaw(new Money('340282366920939', new Currency('XNO')));
+        NanoAmount::toRaw('XNO', '340282366920939');
     }
 
     public function testShouldRefuseTheLargestIntegerAmount(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        NanoAmount::toRaw(new Money(PHP_INT_MAX, new Currency('XNO')));
+        NanoAmount::toRaw('XNO', PHP_INT_MAX);
     }
 
     public function testShouldRefuseAnotherCurrency(): void
@@ -53,21 +51,21 @@ final class NanoAmountTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('XNO only, not EUR');
 
-        NanoAmount::toRaw(new Money(100, new Currency('EUR')));
+        NanoAmount::toRaw('EUR', 100);
     }
 
     public function testShouldRefuseZero(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        NanoAmount::toRaw(new Money(0, new Currency('XNO')));
+        NanoAmount::toRaw('XNO', 0);
     }
 
     public function testShouldRefuseANegativeAmount(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        NanoAmount::toRaw(new Money(-1, new Currency('XNO')));
+        NanoAmount::toRaw('XNO', -1);
     }
 
     public function testShouldCompareRawAmountsBeyondIntegerRange(): void

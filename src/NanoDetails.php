@@ -4,11 +4,8 @@ declare(strict_types=1);
 
 namespace PayumNano;
 
-use Payum\Core\Bridge\Spl\ArrayObject;
-use Payum\Core\Result\PaymentStatus;
-
 /**
- * The keys this gateway keeps in a payment's details, and the status they add up to.
+ * The keys this gateway keeps in a payment's details, and the values of its status key.
  */
 final class NanoDetails
 {
@@ -33,17 +30,5 @@ final class NanoDetails
 
     public const STATUS_FAILED = 'failed';
 
-    /**
-     * @param ArrayObject<string, mixed> $details
-     */
-    public static function status(ArrayObject $details): PaymentStatus
-    {
-        return match ($details[self::STATUS]) {
-            null => PaymentStatus::New,
-            self::STATUS_PENDING => PaymentStatus::Pending,
-            self::STATUS_CAPTURED => PaymentStatus::Captured,
-            self::STATUS_FAILED => PaymentStatus::Failed,
-            default => PaymentStatus::Unknown,
-        };
-    }
+    public const ERROR = 'nano_error';
 }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PayumNano;
 
-use Money\Money;
 use Payum\Core\Exception\InvalidArgumentException;
 use function ltrim;
 use function preg_match;
@@ -29,13 +28,16 @@ final class NanoAmount
 
     private const RAW_DECIMALS = 30;
 
-    public static function toRaw(Money $money): string
+    /**
+     * @param int|string $amount the payment's total, in minor units of XNO
+     */
+    public static function toRaw(string $currency, int|string $amount): string
     {
-        if (self::CURRENCY !== $money->getCurrency()->getCode()) {
-            throw new InvalidArgumentException(sprintf('The Nano gateway takes payments in %s only, not %s.', self::CURRENCY, $money->getCurrency()->getCode()));
+        if (self::CURRENCY !== $currency) {
+            throw new InvalidArgumentException(sprintf('The Nano gateway takes payments in %s only, not %s.', self::CURRENCY, $currency));
         }
 
-        $amount = $money->getAmount();
+        $amount = (string) $amount;
 
         if (1 !== preg_match('/^[1-9][0-9]*$/D', $amount)) {
             throw new InvalidArgumentException(sprintf('A Nano payment needs a positive whole number of minor units, not %s.', $amount));

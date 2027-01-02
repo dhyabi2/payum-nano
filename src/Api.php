@@ -4,45 +4,68 @@ declare(strict_types=1);
 
 namespace PayumNano;
 
+use Http\Message\MessageFactory;
 use Payum\Core\Exception\Http\HttpException;
+use Payum\Core\Exception\InvalidArgumentException;
 use Payum\Core\Exception\LogicException;
 use Payum\Core\Exception\RuntimeException;
-use Psr\Http\Client\ClientExceptionInterface;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestFactoryInterface;
-use Psr\Http\Message\StreamFactoryInterface;
+use Payum\Core\HttpClientInterface;
 use function is_array;
 use function is_string;
 use function json_decode;
 use function json_encode;
+use function sprintf;
 use const JSON_THROW_ON_ERROR;
 
 /**
- * Reads from a Nano node over its JSON RPC. It never signs or sends anything.
+ * The gateway's settings, and its reader for a Nano node's JSON RPC. It never signs or sends anything.
  */
-final class NanoApi
+final class Api
 {
+    /**
+     * @param string $account the merchant's nano_ address, which every payment is sent to
+     * @param string|null $rpcUrl a Nano node's RPC endpoint, asked whether a payment has arrived. Without one,
+     *                            a captured payment stays pending until the application confirms it
+     * @param BlockClaims|null $claims where the gateway records which payment each block was used for. Required
+     *                                 with an rpcUrl, so one transfer can never capture two payments
+     */
     public function __construct(
-        private readonly NanoConfig $config,
-        private readonly ClientInterface $client,
-        private readonly RequestFactoryInterface $requestFactory,
-        private readonly StreamFactoryInterface $streamFactory,
+        private readonly string $account,
+        private readonly ?string $rpcUrl,
+        private readonly ?BlockClaims $claims,
+        private readonly HttpClientInterface $client,
+        private readonly MessageFactory $messageFactory,
     ) {
+        if (! NanoAddress::isValid($account)) {
+            throw new InvalidArgumentException(sprintf('%s is not a valid Nano address.', $account));
+        }
+
+        if (null !== $rpcUrl && null === $claims) {
+            throw new InvalidArgumentException('A Nano gateway that reads a node needs a BlockClaims store, such as FileBlockClaims, so that one block cannot capture two payments.');
+        }
+    }
+
+    public function account(): string
+    {
+        return $this->account;
+    }
+
+    public function readsANode(): bool
+    {
+        return null !== $this->rpcUrl;
     }
 
     /**
      * The hash of a confirmed block sent to the merchant's account and not yet received, carrying exactly $amountRaw and
      * not claimed by another payment, or null when there is none. The block returned is claimed for $claimant.
-     *
-     * @throws ClientExceptionInterface
      */
     public function findReceivable(string $amountRaw, string $claimant): ?string
     {
-        $claims = $this->config->claims ?? throw new LogicException('The Nano gateway has no BlockClaims store.');
+        $claims = $this->claims ?? throw new LogicException('The Nano gateway has no BlockClaims store.');
 
         $response = $this->call([
             'action' => 'receivable',
-            'account' => $this->config->account,
+            'account' => $this->account,
             'threshold' => $amountRaw,
             // No "count": the node then returns every block, so a backlog of other payments cannot hide this one.
             'include_only_confirmed' => 'true',
@@ -69,21 +92,21 @@ final class NanoApi
     /**
      * @param array<string, string> $payload
      * @return array<string, mixed>
-     * @throws ClientExceptionInterface
      */
     private function call(array $payload): array
     {
-        if (null === $this->config->rpcUrl) {
-            throw new LogicException('The Nano gateway has no rpcUrl to ask.');
+        if (null === $this->rpcUrl) {
+            throw new LogicException('The Nano gateway has no rpc_url to ask.');
         }
 
-        $request = $this->requestFactory
-            ->createRequest('POST', $this->config->rpcUrl)
-            ->withHeader('Content-Type', 'application/json')
-            ->withBody($this->streamFactory->createStream(json_encode($payload, JSON_THROW_ON_ERROR)))
-        ;
+        $request = $this->messageFactory->createRequest(
+            'POST',
+            $this->rpcUrl,
+            ['Content-Type' => 'application/json'],
+            json_encode($payload, JSON_THROW_ON_ERROR),
+        );
 
-        $response = $this->client->sendRequest($request);
+        $response = $this->client->send($request);
 
         if ($response->getStatusCode() < 200 || $response->getStatusCode() >= 300) {
             throw HttpException::factory($request, $response);
