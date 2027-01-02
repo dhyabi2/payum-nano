@@ -31,4 +31,15 @@ final class NanoDetails
     public const STATUS_FAILED = 'failed';
 
     public const ERROR = 'nano_error';
+
+    /**
+     * Set when the payment was priced in another currency: what it was, and the rate it was converted at.
+     */
+    public const FIAT_CURRENCY = 'nano_fiat_currency';
+
+    public const FIAT_AMOUNT = 'nano_fiat_amount';
+
+    public const RATE = 'nano_xno_per_unit';
+
+    public const RATE_DATE = 'nano_rate_date';
 }

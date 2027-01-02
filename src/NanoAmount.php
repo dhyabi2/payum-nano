@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace PayumNano;
 
 use Payum\Core\Exception\InvalidArgumentException;
+use function is_finite;
 use function ltrim;
 use function preg_match;
+use function round;
 use function sprintf;
 use function str_repeat;
 use function strcmp;
@@ -50,6 +52,32 @@ final class NanoAmount
         }
 
         return $raw;
+    }
+
+    /**
+     * The whole number of micro-XNO that $minorUnits of a currency with $exponent decimals is worth at $xnoPerUnit,
+     * rounded half up.
+     *
+     * @param int|string $minorUnits the payment's total in the currency's minor units (cents for EUR)
+     */
+    public static function fromFiat(int|string $minorUnits, int $exponent, float $xnoPerUnit): int
+    {
+        if (1 !== preg_match('/^[1-9][0-9]*$/D', (string) $minorUnits)) {
+            throw new InvalidArgumentException(sprintf('A Nano payment needs a positive whole number of minor units, not %s.', $minorUnits));
+        }
+
+        if ($exponent < 0 || $exponent > 8 || ! is_finite($xnoPerUnit) || $xnoPerUnit <= 0) {
+            throw new InvalidArgumentException('A conversion to XNO needs a currency exponent from 0 to 8 and a positive rate.');
+        }
+
+        $microXno = round((float) $minorUnits * $xnoPerUnit * 10 ** (self::MINOR_UNIT_DECIMALS - $exponent));
+
+        // Above 2^53 a float no longer holds every whole number, so the amount could not be trusted.
+        if ($microXno < 1 || $microXno > 9007199254740991) {
+            throw new InvalidArgumentException(sprintf('%s minor units at %s XNO per unit is not an amount this gateway can charge.', $minorUnits, $xnoPerUnit));
+        }
+
+        return (int) $microXno;
     }
 
     /**

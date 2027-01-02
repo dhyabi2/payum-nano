@@ -7,6 +7,8 @@ namespace PayumNano\Tests;
 use Payum\Core\Exception\InvalidArgumentException;
 use PayumNano\NanoAmount;
 use PHPUnit\Framework\TestCase;
+use const INF;
+use const NAN;
 use const PHP_INT_MAX;
 
 final class NanoAmountTest extends TestCase
@@ -66,6 +68,52 @@ final class NanoAmountTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         NanoAmount::toRaw('XNO', -1);
+    }
+
+    /**
+     * @return iterable<string, array{int|string, int, float, int}>
+     */
+    public static function provideFiat(): iterable
+    {
+        yield '10.00 EUR at 5.39715787' => [1000, 2, 5.39715787, 53971579];
+        yield '1 cent at 5.4' => [1, 2, 5.4, 54000];
+        yield '1000 JPY at 0.03' => [1000, 0, 0.03, 30000000];
+        yield '1.000 KWD at 17.5' => ['1000', 3, 17.5, 17500000];
+        yield 'half a micro-XNO rounds up' => [1, 2, 0.00005, 1];
+    }
+
+    /**
+     * @dataProvider provideFiat
+     */
+    public function testShouldPriceAFiatTotalInMicroXno(int|string $minorUnits, int $exponent, float $rate, int $microXno): void
+    {
+        $this->assertSame($microXno, NanoAmount::fromFiat($minorUnits, $exponent, $rate));
+    }
+
+    /**
+     * @return iterable<string, array{int|string, int, float}>
+     */
+    public static function provideUnpriceable(): iterable
+    {
+        yield 'zero total' => [0, 2, 5.4];
+        yield 'negative total' => [-100, 2, 5.4];
+        yield 'zero rate' => [100, 2, 0.0];
+        yield 'negative rate' => [100, 2, -1.0];
+        yield 'infinite rate' => [100, 2, INF];
+        yield 'not a number' => [100, 2, NAN];
+        yield 'less than half a micro-XNO' => [1, 2, 0.00004];
+        yield 'more than a float holds exactly' => ['900000000000000', 2, 5000.0];
+        yield 'a made-up exponent' => [100, 12, 5.4];
+    }
+
+    /**
+     * @dataProvider provideUnpriceable
+     */
+    public function testShouldRefuseAFiatTotalItCannotPrice(int|string $minorUnits, int $exponent, float $rate): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        NanoAmount::fromFiat($minorUnits, $exponent, $rate);
     }
 
     public function testShouldCompareRawAmountsBeyondIntegerRange(): void

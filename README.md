@@ -26,6 +26,7 @@ $payum = (new PayumBuilder())
         'account' => 'nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3',
         'rpc_url' => 'https://your-node.example/rpc',            // optional
         'claims' => new FileBlockClaims('/var/lib/shop/nano-claims'), // required with an rpc_url
+        // or, where options are plain text (a shop's admin form): 'claims_dir' => '/var/lib/shop/nano-claims',
     ])
     ->getPayum()
 ;
@@ -46,10 +47,35 @@ services:
 
 ## Amounts
 
-A payment's currency code must be `XNO`, and its total amount is read in micro-XNO: one minor unit is 10^-6 XNO, so
-1.5 XNO is a total amount of `1500000`. The gateway converts it to raw (1 XNO = 10^30 raw) with string arithmetic,
-so nothing is lost to floating point. A payment in another currency, or above 2^128 - 1 raw, is marked failed with
-the reason in `nano_error`.
+A payment in `XNO` has its total read in micro-XNO: one minor unit is 10^-6 XNO, so 1.5 XNO is a total amount of
+`1500000`. The gateway converts it to raw (1 XNO = 10^30 raw) with string arithmetic, so nothing is lost to floating
+point. A payment above 2^128 - 1 raw is marked failed with the reason in `nano_error`.
+
+### Shops that price in another currency
+
+Most shops price in EUR or USD. Give the gateway a `rate_url` and it converts such a payment to XNO once, when the
+payment is first captured:
+
+```php
+'rate_url' => 'https://latest.currency-api.pages.dev/v1/currencies/{currency}.min.json',
+```
+
+`{currency}` becomes the payment's lower-case currency code. The answer must look like
+`{"date": "2027-01-02", "eur": {"xno": 5.39}}`, the shape of
+[fawazahmed0/exchange-api](https://github.com/fawazahmed0/exchange-api) (a free daily rate; point it at your own
+source for a fresher one). The total is read in the currency's own minor units (cents for EUR, whole yen for JPY),
+multiplied by the rate and rounded half up to a micro-XNO.
+
+The payment's details keep what it was converted from: `nano_fiat_currency`, `nano_fiat_amount`,
+`nano_xno_per_unit` and `nano_rate_date`. The amount is fixed from then on, so expire unpaid payments in your
+application rather than let an old quote stand for days. Without a `rate_url`, a payment in another currency is
+marked failed. If the rate source cannot be read or has no XNO rate, capture throws and the payment stays new.
+
+### Distinct amounts
+
+With `'tag_amounts' => true` the gateway adds a random 1 to 999 micro-XNO (under a thousandth of an XNO) to every
+amount, so two open payments of the same price ask for different amounts. See "One block, one payment" below for
+why that matters.
 
 ## Capture and confirmation
 
@@ -69,8 +95,8 @@ someone else. An overpayment or an underpayment therefore stays pending, for you
 
 Every payment goes to the same account, and a Nano block carries no reference, so the amount is the reference:
 
-- **Give every open payment a distinct amount**, for example by varying its last digits (the `nano_uri` carries the
-  exact amount to the wallet). Two open payments with the same amount cannot be told apart: whichever is checked
+- **Give every open payment a distinct amount**: turn on `tag_amounts`, or vary the last digits yourself (the
+  `nano_uri` carries the exact amount to the wallet). Two open payments with the same amount cannot be told apart: whichever is checked
   first gets the first matching block.
 - The gateway claims each block for the payment it captures (`BlockClaims`) and skips a block another payment
   already holds, so one transfer can never capture two payments.

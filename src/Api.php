@@ -11,10 +11,16 @@ use Payum\Core\Exception\LogicException;
 use Payum\Core\Exception\RuntimeException;
 use Payum\Core\HttpClientInterface;
 use function is_array;
+use function is_finite;
+use function is_float;
+use function is_int;
 use function is_string;
 use function json_decode;
 use function json_encode;
+use function preg_match;
 use function sprintf;
+use function str_replace;
+use function strtolower;
 use const JSON_THROW_ON_ERROR;
 
 /**
@@ -28,6 +34,10 @@ final class Api
      *                            a captured payment stays pending until the application confirms it
      * @param BlockClaims|null $claims where the gateway records which payment each block was used for. Required
      *                                 with an rpcUrl, so one transfer can never capture two payments
+     * @param string|null $rateUrl where to read how many XNO one unit of another currency buys, with {currency}
+     *                             standing for the lower-case currency code. Without one, only XNO payments are taken
+     * @param bool $tagAmounts add a random 1 to 999 micro-XNO to every amount, so two open payments of the same
+     *                         price can be told apart by what was sent
      */
     public function __construct(
         private readonly string $account,
@@ -35,6 +45,8 @@ final class Api
         private readonly ?BlockClaims $claims,
         private readonly HttpClientInterface $client,
         private readonly MessageFactory $messageFactory,
+        private readonly ?string $rateUrl = null,
+        private readonly bool $tagAmounts = false,
     ) {
         if (! NanoAddress::isValid($account)) {
             throw new InvalidArgumentException(sprintf('%s is not a valid Nano address.', $account));
@@ -53,6 +65,54 @@ final class Api
     public function readsANode(): bool
     {
         return null !== $this->rpcUrl;
+    }
+
+    public function convertsCurrencies(): bool
+    {
+        return null !== $this->rateUrl;
+    }
+
+    public function tagsAmounts(): bool
+    {
+        return $this->tagAmounts;
+    }
+
+    /**
+     * How many XNO one unit of $currency buys, as the rate source states it, with the date of that rate if it gives one.
+     * The answer must look like {"date": "2027-01-02", "eur": {"xno": 5.39}} (the shape of fawazahmed0/exchange-api).
+     *
+     * @return array{rate: float, date: string|null}
+     */
+    public function xnoPerUnit(string $currency): array
+    {
+        if (null === $this->rateUrl) {
+            throw new LogicException('The Nano gateway has no rate_url to convert another currency with.');
+        }
+
+        $code = strtolower($currency);
+
+        if (1 !== preg_match('/^[a-z]{3,5}$/D', $code)) {
+            throw new InvalidArgumentException(sprintf('%s is not a currency code.', $currency));
+        }
+
+        $request = $this->messageFactory->createRequest('GET', str_replace('{currency}', $code, $this->rateUrl));
+        $response = $this->client->send($request);
+
+        if ($response->getStatusCode() < 200 || $response->getStatusCode() >= 300) {
+            throw HttpException::factory($request, $response);
+        }
+
+        $body = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        $rate = is_array($body) && is_array($body[$code] ?? null) ? ($body[$code]['xno'] ?? null) : null;
+
+        if ((! is_int($rate) && ! is_float($rate)) || ! is_finite((float) $rate) || $rate <= 0) {
+            throw new RuntimeException(sprintf('The rate source gave no XNO rate for %s.', $currency));
+        }
+
+        return [
+            'rate' => (float) $rate,
+            'date' => is_string($body['date'] ?? null) ? $body['date'] : null,
+        ];
     }
 
     /**
